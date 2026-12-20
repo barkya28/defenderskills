@@ -1,0 +1,57 @@
+name: CI — Skill Validation, Tests & Zero-Network Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-matrix:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package (no dependencies)
+        run: python -m pip install --no-deps -e .
+      - name: Run unit and MCP integration tests
+        run: python -m unittest discover -s tests -v
+      - name: Validate skill catalog and environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          defenderskills validate
+          defenderskills doctor
+      - name: Exercise CLI fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          defenderskills triage-eml fixtures/sample_phish.eml --format json
+          defenderskills summarize-log fixtures/sample_events.jsonl
+          defenderskills timeline fixtures/sample_events.jsonl
+
+  zero-network-audit:
+    name: Zero-network source audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Block outbound network patterns in runtime source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rnE "(urllib\.request|http\.client|socket\.create_connection|socket\.socket|requests\.|httpx\.|aiohttp|curl[[:space:]]+http|wget[[:space:]]+http)" src/defenderskills/; then
+            echo "ERROR: Unexpected outbound network call in src/defenderskills/"
+            exit 1
+          fi
+          echo "OK: zero outbound network patterns in src/defenderskills/"

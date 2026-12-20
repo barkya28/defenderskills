@@ -1,0 +1,172 @@
+# defenderskills
+
+[![CI](https://github.com/joe-shenouda/defenderskills/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joe-shenouda/defenderskills/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20%7C%203.13-blue)
+![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+A defensive blue-team and DFIR Agent Skill suite paired with a zero-dependency, strictly read-only Python forensic CLI and a 6-tool JSON-RPC 2.0 stdio MCP server. It helps SOC analysts and incident responders triage alerts, inspect suspicious emails offline, extract and defang IOCs, summarize logs, and build chronological UTC incident timelines without letting a language model guess at deterministic facts.
+
+## What ships in v0.1.0
+
+- **52 validated skills across 8 defensive tracks** (including the full 50+ catalog expansion originally planned for a later release).
+- **Progressive-disclosure skill layout:** every `skills/<name>/SKILL.md` keeps its YAML frontmatter at 260 characters or fewer, so a large catalog can coexist without flooding the model context window.
+- **Deterministic forensic helpers:** offline RFC-5322 `.eml` triage, IOC extraction/defanging, JSONL and plaintext log summaries, and UTC-normalized Markdown timelines.
+- **Read-only MCP server:** six workspace-jailed tools over JSON-RPC 2.0 stdio.
+- **Skill tooling:** catalog validator, zero-network checks, and a hardened scaffolder.
+- **Safety model:** 100% offline, strictly read-only, automatic IOC defanging, MCP path confinement, CI zero-network gate.
+
+## Quick start
+
+Requires Python 3.10 or newer. No third-party runtime dependencies.
+
+```bash
+git clone https://github.com/joe-shenouda/defenderskills.git
+cd defenderskills
+python -m pip install --no-deps -e .
+defenderskills doctor
+defenderskills validate
+```
+
+The package is installed from this checkout; it is not published on PyPI.
+
+## CLI reference
+
+| Command | Purpose |
+| :--- | :--- |
+| `defenderskills list [--root .] [--format text\|json]` | List discovered skills with category and startup-token estimate. |
+| `defenderskills validate [--root .]` | Validate frontmatter, token budget, naming, and zero-network rules for skill scripts. |
+| `defenderskills doctor [--root .]` | Print root, skill count, and warning count; exits non-zero on warnings. |
+| `defenderskills triage-eml <file.eml> [--format text\|json]` | Offline header/auth/attachment/IOC triage and risk verdict. |
+| `defenderskills extract-iocs <file\|-> [--include-private] [--raw]` | Extract and defang IPv4s, domains, URLs, emails, SHA-256, and MD5. |
+| `defenderskills summarize-log <log.jsonl>` | JSON summary of time bounds, severity counts, top actors/sources, and IOCs. |
+| `defenderskills timeline <file...> [--title "..."]` | Merge JSONL logs into a UTC-normalized Markdown timeline. |
+| `defenderskills mcp [--root .]` | Run the read-only JSON-RPC 2.0 stdio MCP server. |
+
+### Examples
+
+```bash
+defenderskills triage-eml fixtures/sample_phish.eml
+defenderskills triage-eml fixtures/sample_phish.eml --format json
+defenderskills summarize-log fixtures/sample_events.jsonl
+defenderskills timeline fixtures/sample_events.jsonl
+printf 'visit https://example.invalid/login from 203.0.113.9' | defenderskills extract-iocs -
+```
+
+`triage-eml` sample output shape:
+
+```text
+Verdict: HIGH_RISK (risk 100/100) | Subject: Action Required: Verify Payroll Details
+  From: IT Payroll <payroll@corp-alerts.invalid> | Reply-To: urgent-desk@external-drop.invalid | Auth: SPF=fail DKIM=fail DMARC=fail
+  - Reply-To domain (external-drop.invalid) differs from From domain (corp-alerts.invalid)
+  ...
+```
+
+## Skill catalog (52 skills, 8 tracks)
+
+| Track | Count | Skills |
+| :--- | :---: | :--- |
+| **soc-triage** | 8 | `alert-triage`, `false-positive-review`, `severity-scoring`, `escalation-brief`, `alert-enrichment-plan`, `multi-source-alert-correlation`, `analyst-queue-triage`, `incident-declaration-check` |
+| **email-defense** | 6 | `phishing-forensics`, `bec-header-check`, `attachment-triage`, `dmarc-audit`, `url-reputation-prep`, `email-gateway-quarantine-review` |
+| **threat-hunting** | 8 | `log-hunting`, `auth-anomaly-hunt`, `egress-beacon-triage`, `cloud-audit-review`, `persistence-hunt`, `lateral-movement-hunt`, `process-lineage-review`, `ioc-sweep-plan` |
+| **incident-response** | 8 | `incident-timeline`, `containment-checklist`, `root-cause-brief`, `postmortem-draft`, `evidence-preservation-plan`, `ransomware-first-hour`, `credential-compromise-response`, `recovery-validation-plan` |
+| **detection-engineering** | 6 | `detection-rule-review`, `noise-tuning`, `coverage-gap-audit`, `alert-dedup`, `sigma-rule-drafting`, `detection-test-plan` |
+| **vuln-defense** | 6 | `cve-impact-triage`, `patch-verification`, `sbom-risk-review`, `config-hardening`, `exposed-service-review`, `vulnerability-exception-review` |
+| **osint-enrichment** | 5 | `ioc-enrichment-prep`, `domain-age-triage`, `infra-pivoting`, `evidence-packaging`, `threat-report-triage` |
+| **reporting-exec** | 5 | `exec-incident-brief`, `handoff-shift-notes`, `compliance-evidence-pack`, `risk-register-update`, `lessons-learned-summary` |
+
+Every skill is a short, read-only playbook with a distinct workflow and output contract. Skills reference the deterministic tools where they apply and require explicit human approval for containment, account actions, blocking, or external communication.
+
+## MCP server
+
+The stdio server exposes six tools, confined to the workspace passed via `--root`:
+
+| Tool | Arguments | Output |
+| :--- | :--- | :--- |
+| `list_skills` | none | Count and metadata for all skills. |
+| `get_skill` | `name` | Full `SKILL.md` text for a named skill. |
+| `triage_eml` | `path` | Structured phishing verdict for a local `.eml` under the root. |
+| `extract_iocs` | `text`, optional `defang` (default `true`) | Structured IOC bundle. |
+| `summarize_log` | `path` | Structured JSONL/text log summary. |
+| `build_timeline` | `paths` (array of strings) | UTC-normalized Markdown timeline. |
+
+Client configuration example for any stdio MCP client:
+
+```json
+{
+  "mcpServers": {
+    "defenderskills": {
+      "command": "defenderskills",
+      "args": ["mcp", "--root", "."]
+    }
+  }
+}
+```
+
+Claude Code plugin metadata lives in `.claude-plugin/plugin.json` and points to `./skills` and the same stdio command.
+
+## Safety model
+
+- **Offline:** zero network calls, zero telemetry, zero API keys.
+- **Read-only:** analyzers never write to evidence, execute attachments, isolate hosts, or change accounts.
+- **Defanged by default:** URLs become `hxxp`, `hxxps`, or `fxp`, and dots become `[.]`; pass `--raw` (CLI) or `defang: false` (MCP) only when explicitly needed for local processing.
+- **Workspace jail:** MCP tools resolve paths, including symlinks, and reject anything outside `--root`. `get_skill` accepts only kebab-case names.
+- **UTC timelines:** timestamps with offsets or `Z` are converted to UTC and sorted chronologically; unparseable timestamps are skipped rather than mislabeled as UTC.
+- **Human approval:** every skill keeps containment, eradication, blocking, notification, and legal or privacy decisions behind explicit human sign-off.
+
+See [SECURITY.md](SECURITY.md) for guarantees, limits, and reporting.
+
+## Add a skill
+
+```bash
+python scripts/scaffold_skill.py cloud-audit-review \
+  --category threat-hunting \
+  --description "Read-only cloud audit log review workflow." \
+  --root .
+defenderskills validate
+```
+
+The scaffolder rejects non-kebab-case names, path traversal, multiline or overlong descriptions, and frontmatter that would exceed 260 characters. It refuses to overwrite an existing skill unless `--force` is passed.
+
+## Development
+
+```bash
+python -m pip install --no-deps -e .
+python -m unittest discover -s tests -v
+defenderskills validate
+defenderskills doctor
+```
+
+CI runs the test suite on Ubuntu, macOS, and Windows with Python 3.10, 3.12, and 3.13, then runs a zero-network audit that fails on outbound-network patterns in `src/defenderskills/`.
+
+## Repository layout
+
+```text
+defenderskills/
+├── pyproject.toml
+├── .claude-plugin/plugin.json
+├── AGENTS.md / SECURITY.md / LICENSE / README.md
+├── .github/workflows/ci.yml
+├── skills/<track-skill>/SKILL.md        # 52 skills across 8 tracks
+├── scripts/scaffold_skill.py
+├── fixtures/
+│   ├── sample_phish.eml
+│   └── sample_events.jsonl
+├── src/defenderskills/
+│   ├── __init__.py / __main__.py
+│   ├── models.py / catalog.py / timeutil.py
+│   ├── iocs.py / phish_triage.py
+│   ├── log_triage.py / timeline.py
+│   ├── mcp_server.py / cli.py
+└── tests/test_defenderskills.py
+```
+
+## Roadmap
+
+- **v0.1.0 (this release):** 52-skill 8-track catalog, read-only CLI, 6-tool MCP server, validator, scaffolder, fixtures, expanded tests, CI.
+- **Next — read-only PCAP and EVTX bridges:** optional local connectors for offline packet-summary and event-log exports.
+- **Later — STIX 2.1 and case-bundle export:** export defanged IOC bundles and incident timelines as STIX 2.1 JSON and portable Markdown case archives.
+
+## License
+
+MIT © 2026 Joe Shenouda. See [LICENSE](LICENSE).
